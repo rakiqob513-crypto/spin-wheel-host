@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Spin & Win — Reward Wheel</title>
+  <style>
+    :root{--size:420px}
+    body{font-family: Inter, system-ui, Arial; display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#f2f5e9}
+    .wrap{width:100%;max-width:900px;padding:24px;box-sizing:border-box}
+    .card{background:#fff;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.08);padding:18px}
+    .top{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+    .wheel-wrap{width:var(--size);height:var(--size);position:relative;margin:10px}
+    canvas#wheel{width:100%;height:100%;border-radius:50%;display:block}
+    .pointer{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:60px;height:60px;border-radius:50%;background:#111;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;transition:all 0.2s ease;}
+    .pointer.active{background:#333;transform:translate(-50%,-50%) scale(0.9);}
+    .pin{position:absolute;left:50%;top:0;transform:translate(-50%,-50%) rotate(180deg);width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-bottom:22px solid #e74c3c}
+    .controls{flex:1;min-width:240px}
+    button{display:inline-block;padding:12px 18px;border-radius:10px;border:0;background:#0b8457;color:#fff;font-weight:700;cursor:pointer}
+    button:active{transform:translateY(1px)}
+    .result{margin-top:12px;padding:10px;border-radius:10px;background:#f7f8fb}
+    .links{margin-top:8px}
+    .links a{display:inline-block;margin-right:8px;margin-bottom:6px;padding:8px 10px;background:#eef3ff;border-radius:8px;text-decoration:none;color:#0b52b0}
+    .small{font-size:13px;color:#666}
+    @media(max-width:640px){:root{--size:320px}.top{flex-direction:column;align-items:center}.controls{width:100%}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="top">
+        <div class="wheel-wrap">
+          <div class="pin" title="pointer"></div>
+          <canvas id="wheel" width="800" height="800"></canvas>
+          <div class="pointer" id="centerBtn">SPIN</div>
+        </div>
+        <div class="controls">
+          <h2>Spin Wheel — 1 থেকে 10</h2>
+          <p class="small">SPIN বাটনে ট্যাপ বা ক্লিক করুন। ফলাফল ও লিংক দেখাবে।</p>
+          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+            <button id="spinBtn">Spin</button>
+            <button id="fastSpin">Quick Spin</button>
+          </div>
+          <div class="result" id="resultBox">
+            ফলাফল: <strong id="resultVal">—</strong>
+            <div class="links" id="linkBox"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+const SECTORS = 10;
+const LABELS = Array.from({length:SECTORS},(_,i)=>String(i+1));
+const LINKS = LABELS.map(n => 'https://example.com/'+n);
+
+const canvas = document.getElementById('wheel');
+const ctx = canvas.getContext('2d');
+const size = Math.min(canvas.width, canvas.height);
+const cx = canvas.width/2, cy = canvas.height/2, radius = size/2 - 20;
+const COLORS = ['#f7c948','#f1d9a6','#b2d38c','#7fb77e','#4a7a6f','#2f5a4e','#1a3f2f','#f08f5f','#e6c9b7','#c3e5ff'];
+
+function drawWheel(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const arc = Math.PI*2 / SECTORS;
+  for(let i=0;i<SECTORS;i++){
+    const start = i*arc - Math.PI/2;
+    const end = start + arc;
+    ctx.beginPath();
+    ctx.moveTo(cx,cy);
+    ctx.arc(cx,cy,radius,start,end);
+    ctx.closePath();
+    ctx.fillStyle = COLORS[i%COLORS.length];
+    ctx.fill();
+    ctx.save();
+    ctx.translate(cx,cy);
+    const ang = start + arc/2;
+    ctx.rotate(ang);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#111';
+    ctx.font = 'bold 48px Arial';
+    ctx.fillText(LABELS[i], radius*0.62, 18);
+    ctx.restore();
+  }
+}
+
+let rotation = 0;
+function applyRotation(deg){ canvas.style.transform = `rotate(${deg}deg)`; }
+
+drawWheel();
+applyRotation(0);
+
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function beep(freq, duration){ const o=audioCtx.createOscillator(); const g=audioCtx.createGain(); o.connect(g); g.connect(audioCtx.destination); o.frequency.value=freq; g.gain.value=0.1; o.start(); o.stop(audioCtx.currentTime+duration); }
+function tickSound(){beep(1200,0.02)}
+function winSound(){beep(880,0.25); setTimeout(()=>beep(1040,0.15),200)}
+
+let spinning=false;
+const resultVal = document.getElementById('resultVal');
+const linkBox = document.getElementById('linkBox');
+
+function spin(quick=false){
+  if(spinning) return;
+  spinning = true;
+  if(audioCtx.state==='suspended') audioCtx.resume();
+  const extraRounds = quick? 4 : Math.floor(Math.random()*6)+6;
+  const targetIndex = Math.floor(Math.random()*SECTORS);
+  const sectorAngle = 360/SECTORS;
+  const targetAngle = 360 - (targetIndex * sectorAngle + sectorAngle/2) + 90;
+  const startRotation = rotation % 360;
+  const spins = extraRounds*360 + targetAngle - startRotation;
+  const duration = quick? 1200 : 4000 + Math.random()*1500;
+  const startTime = performance.now();
+  const tickInterval = 100;
+  let lastTick = startTime;
+
+  function animate(now){
+    const t = Math.min(1, (now - startTime)/duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    const current = startRotation + spins*eased;
+    rotation = current;
+    applyRotation(rotation);
+    if(now - lastTick > tickInterval){ tickSound(); lastTick = now; }
+    if(t<1){ requestAnimationFrame(animate); } else {
+      spinning=false;
+      const finalDeg = (360 - (rotation % 360) + 360) % 360;
+      const index = Math.floor(finalDeg / sectorAngle) % SECTORS;
+      showResult(index);
+    }
+  }
+  requestAnimationFrame(animate);
+}
+
+function showResult(idx){
+  const label = LABELS[idx];
+  resultVal.textContent = label;
+  linkBox.innerHTML = '';
+  const a = document.createElement('a');
+  a.href = LINKS[idx] || '#';
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.textContent = 'Open link for ' + label;
+  linkBox.appendChild(a);
+  winSound();
+}
+
+const centerBtn = document.getElementById('centerBtn');
+function pressEffect(){
+  centerBtn.classList.add('active');
+  setTimeout(()=>centerBtn.classList.remove('active'),200);
+}
+centerBtn.addEventListener('mousedown', pressEffect);
+centerBtn.addEventListener('touchstart', pressEffect);
+centerBtn.addEventListener('click',()=>spin(false));
+document.getElementById('spinBtn').addEventListener('click',()=>spin(false));
+document.getElementById('fastSpin').addEventListener('click',()=>spin(true));
+canvas.addEventListener('click',()=>spin(false));
+</script>
+</body>
+</html>
